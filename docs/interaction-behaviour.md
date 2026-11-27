@@ -12,6 +12,8 @@
 
 ## App options
 
+- All apps has a Gérer une app button beside Apps on Home. It turns on a manage mode where OK on a tile opens that app's options instead of launching it; Back or Terminer leaves the mode. This path needs only arrows, OK and Back.
+- Settings shows the build marker (for example `build options-3`) beside its OK hint, to confirm which build is installed.
 - Open the focused app's options with Down on a Dock app, Left on a List app, or Play/Pause (or a colour key) on a Home app or an All apps tile. The same key closes the menu, as does Back. In the browser preview, right-click an app.
 - Held OK is not used: on The Frame's Smart Remote, OK arrives as an immediate press and release, so hold length cannot be measured. OK still acts on press.
 - Options: Open, Close and relaunch, Close, Remove from / Add to Home, Uninstall…, Cancel. Up/Down (or Left/Right) moves.
