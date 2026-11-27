@@ -972,6 +972,69 @@
       }); });
     }
   };
+  /* ---------- App options (held OK on an app) ---------- */
+  var CLOSE_HINT = 'Si Fermer est refusé : dans l’app, maintiens Retour 2 secondes pour la quitter.';
+  function holdTarget() {
+    var t = top(), items;
+    if (t.id === 'home' && t.f.zone !== 'util' && S.c.home.length) { ensureSel(); return S.sel; }
+    if (t.id === 'apps' && t.f.zone === 'grid') { items = appsItems(); return items[t.f.i] || null; }
+    return null;
+  }
+  function openAppMenu(id) {
+    if (!app(id) || busy) return;
+    S.note = null;
+    push({ id: 'appmenu', app: id, f: { b: 0 } });
+  }
+  function appMenuActions(t) {
+    var home = onHome(t.app);
+    return [['open', 'Ouvrir'], ['restart', 'Fermer et relancer'], ['close', 'Fermer'],
+      [home ? 'unhome' : 'home', home ? 'Retirer de l’accueil' : 'Ajouter à l’accueil'], ['uninstall', 'Désinstaller…'], ['back', 'Annuler']];
+  }
+  function closeApp(id, relaunch) {
+    var a = app(id);
+    if (!a || busy) return;
+    busy = true; busyTimer = setTimeout(release, 10000);
+    FrameDevice.close(a.appId, function (err, result) {
+      release();
+      if (err && !(relaunch && err.cancelled)) {
+        message((relaunch ? 'Relancer ' : 'Fermer ') + a.name, err.message || 'La TV n’a pas pu fermer cette app.', (err.detail || CLOSE_HINT).replace('<app>', a.id));
+      } else if (relaunch) {
+        launch(id);
+      } else if (result && result.running) {
+        message(a.name, a.name + ' est fermée.', 'OK sur ' + a.name + ' la relancera depuis le début.');
+      } else {
+        message(a.name, 'CleanFrame ne voit pas ' + a.name + ' parmi les apps ouvertes.', CLOSE_HINT);
+      }
+      render(); syncRotation();
+    });
+  }
+  function appMenuOk(t, action) {
+    var id = t.app, a = app(id);
+    S.note = null;
+    if (action === 'back') { pop(); return; }
+    if (action === 'home') { homeAdd(id); return; }
+    if (action === 'unhome') { homeRemove(id); return; }
+    pop();
+    if (action === 'open') launch(id);
+    else if (action === 'close') closeApp(id, false);
+    else if (action === 'restart') closeApp(id, true);
+    else if (action === 'uninstall') push({ id: 'message', msg: 'uninstall', content: { title: 'Désinstaller ' + a.name,
+      line: 'Samsung ne laisse pas CleanFrame supprimer une app lui-même.',
+      note: 'Dans Apps, ouvre les Paramètres (roue dentée), choisis ' + a.name + ', puis Supprimer.',
+      actions: [['store', 'Ouvrir Apps'], ['back', 'Annuler']] }, f: { b: 0 } });
+  }
+  V.appmenu = {
+    sheet: true,
+    norm: function (t) { if (!app(t.app)) { pop(); return; } t.f.b = clamp(t.f.b, 0, appMenuActions(t).length - 1); },
+    key: function (t, k) {
+      var A = appMenuActions(t);
+      if (k === 'up' || k === 'left') t.f.b = Math.max(0, t.f.b - 1);
+      else if (k === 'down' || k === 'right') t.f.b = Math.min(A.length - 1, t.f.b + 1);
+      else if (k === 'back') { S.note = null; pop(); }
+      else if (k === 'ok') appMenuOk(t, A[t.f.b][0]);
+    },
+    point: function (t, z, i) { if (z === 'act') { t.f.b = i; this.key(t, 'ok'); } }
+  };
   function messageContent(t) { return t.content || MSG[t.msg]; }
   V.message = {
     sheet: true,
@@ -980,7 +1043,7 @@
       if (k === 'left') t.f.b = Math.max(0, t.f.b - 1);
       else if (k === 'right') t.f.b = Math.min(A.length - 1, t.f.b + 1);
       else if (k === 'back') pop();
-      else if (k === 'ok') { a = A[t.f.b][0]; pop(); if (a === 'samsung') perform('Samsung Home', FrameDevice.home); }
+      else if (k === 'ok') { a = A[t.f.b][0]; pop(); if (a === 'samsung') perform('Samsung Home', FrameDevice.home); else if (a === 'store') perform('Apps', FrameDevice.store); }
     },
     point: function (t, z, i) { if (z === 'act') { t.f.b = i; this.key(t, 'ok'); } }
   };
@@ -1539,6 +1602,9 @@
     message: function (t) {
       var m = messageContent(t);
       return '<h2 class="msg-title">' + esc(m.title) + '</h2><p class="msg-line">' + esc(m.line) + '</p><p class="msg-note">' + esc(m.note) + '</p><div class="msg-acts" data-slot="acts"></div>';
+    },
+    appmenu: function () {
+      return '<div class="am-mark" data-slot="mark"></div><h2 class="am-title" data-slot="title"></h2><div class="am-acts" data-slot="acts"></div><p class="am-note" data-slot="note"></p>';
     }
   };
   function gridTileHtml(id) {
@@ -1637,6 +1703,16 @@
       setHTML(el.acts, messageContent(t).actions.map(function (a, i) {
         return '<button type="button" tabindex="-1" class="btn' + (i === t.f.b ? ' is-focus' : '') + '" data-z="act" data-i="' + i + '" data-action="message.' + a[0] + '"><span>' + a[1] + '</span></button>';
       }).join(''));
+    },
+    appmenu: function (t, el) {
+      var a = app(t.app);
+      if (!a) return;
+      setHTML(el.mark, appMark(a, 120, 72, 58));
+      setHTML(el.title, esc(a.name));
+      setHTML(el.acts, appMenuActions(t).map(function (x, i) {
+        return '<button type="button" tabindex="-1" class="btn' + (i === t.f.b ? ' is-focus' : '') + '" data-z="act" data-i="' + i + '" data-action="appmenu.' + x[0] + '"><span>' + esc(x[1]) + '</span></button>';
+      }).join(''));
+      setHTML(el.note, S.note ? '<span class="warn">' + esc(S.note) + '</span>' : esc(CLOSE_HINT));
     }
   };
 
@@ -1861,20 +1937,44 @@
     if (!el || el === stage) return;
     pointAt(el);
   });
-  var heldKeys = {};
+  var heldKeys = {}, okHold = null, HOLD_MS = 650;
+  function holdOk() {
+    var id;
+    norm(); id = holdTarget();
+    if (id) openAppMenu(id);
+    norm(); render(); syncRotation();
+  }
+  function cancelHold() { if (okHold) clearTimeout(okHold.timer); okHold = null; }
   document.addEventListener('keydown', function (ev) {
     var code = ev.keyCode, k = KEYS[code];
     if (code === 9) { ev.preventDefault(); return; }
     if (!k || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     ev.preventDefault();
     if (k === 'ok' || k === 'back') { if (ev.repeat || heldKeys[code]) return; heldKeys[code] = true; }
+    if (okHold) return;
+    // On an app, OK waits for release: a short press opens it, a held press opens its options.
+    if (k === 'ok' && !busy && holdTarget()) { okHold = { code: code, timer: setTimeout(function () { okHold = null; holdOk(); }, HOLD_MS) }; return; }
     press(k);
   });
-  document.addEventListener('keyup', function (ev) { delete heldKeys[ev.keyCode]; });
-  window.addEventListener('blur', function () { heldKeys = {}; });
+  document.addEventListener('keyup', function (ev) {
+    delete heldKeys[ev.keyCode];
+    if (okHold && okHold.code === ev.keyCode) { cancelHold(); press('ok'); }
+  });
+  stage.addEventListener('contextmenu', function (ev) {
+    var el = ev.target, t = top(), z, i;
+    ev.preventDefault();
+    while (el && el !== stage && !(el.getAttribute && el.getAttribute('data-z'))) el = el.parentNode;
+    if (!el || el === stage) return;
+    z = el.getAttribute('data-z'); i = +el.getAttribute('data-i');
+    if (t.id === 'home' && z === 'app' && S.c.home[i]) { t.f.zone = 'apps'; setSel(S.c.home[i]); }
+    else if (t.id === 'apps' && z === 'grid' && appsItems()[i]) { t.f.zone = 'grid'; t.f.i = i; }
+    else return;
+    holdOk();
+  });
+  window.addEventListener('blur', function () { heldKeys = {}; cancelHold(); });
   window.addEventListener('focus', function () { FrameDevice.cancelSource(); release(); refreshInputsOnReturn(); focusStage(); after(); updateClock(); });
   document.addEventListener('visibilitychange', function () {
-    heldKeys = {};
+    heldKeys = {}; cancelHold();
     if (document.hidden) { FrameDevice.cancelSource(); pauseRotation(); clearTimeout(clockTimer); }
     else {
       release();
@@ -1885,7 +1985,7 @@
   window.addEventListener('resize', fit);
 
   /* Readable browser checks use the real state and actions, without fake outcomes. */
-  var NAV = { left: 'left', right: 'right', up: 'up', down: 'down', ok: 'ok', enter: 'ok', back: 'back', escape: 'back' };
+  var NAV = { left: 'left', right: 'right', up: 'up', down: 'down', ok: 'ok', enter: 'ok', back: 'back', escape: 'back', hold: 'hold' };
   QA.state = function () {
     var out = serialise(S.c), t = top(), item = t.id === 'appearance' ? detailLocation(t).item : null;
     out.committed = S.c; out.shown = S.shown; out.pending = S.pending; out.view = t.id; out.selected = S.sel;
@@ -1908,7 +2008,7 @@
     return { view: top().id, settingsGroup: top().id === 'wallpaper' ? 'wallpaper' : top().id === 'appearance' ? top().group : null, focus: name, focusAction: action, focusCount: count, wallpaper: S.wallShown, zone: top().f.zone || null };
   };
   QA.ready = function () { return fontsReady && !S.pending && !!S.shown && S.shown.bg === S.c.bg && S.shown.wall === S.c.wall && S.shown.font === S.c.font; };
-  QA.nav = function () { var keys = arguments.length === 1 && Array.isArray(arguments[0]) ? arguments[0] : Array.prototype.slice.call(arguments); keys.forEach(function (key) { if (!NAV[key]) throw new Error('Unknown key'); press(NAV[key]); }); return QA.state(); };
+  QA.nav = function () { var keys = arguments.length === 1 && Array.isArray(arguments[0]) ? arguments[0] : Array.prototype.slice.call(arguments); keys.forEach(function (key) { if (!NAV[key]) throw new Error('Unknown key'); if (NAV[key] === 'hold') holdOk(); else press(NAV[key]); }); return QA.state(); };
   QA.look = function (patch) { setLook(patch, {}); return QA.state(); };
   QA.scene = function (name) { if (['home', 'apps', 'settings', 'appearance', 'editor'].indexOf(name) < 0) throw new Error('Unknown view'); goScene(name); return QA.state(); };
   QA.activate = function (action) { return activate(action) ? QA.state() : null; };

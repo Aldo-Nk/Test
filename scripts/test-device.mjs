@@ -161,3 +161,38 @@ test('unknown and invalid ports cannot be substituted and a newer request cancel
   h.sourceRequests[0].ok(video); assert.equal(h.changes.length, 0);
   h.sourceRequests[1].ok(video); assert.equal(h.changes[0].source.number, 2);
 });
+
+function closeHarness({ contexts = [], kill } = {}) {
+  const killed = [];
+  const application = {
+    getCurrentApplication: () => ({ appInfo: { id: 'Owner12345.Home' } }),
+    getAppsContext: ok => ok(contexts),
+    launch: () => {}
+  };
+  if (kill !== false) application.kill = (id, ok, fail) => { killed.push(id); if (kill) fail(kill); else ok(); };
+  const window = { tizen: { application } };
+  vm.runInNewContext(source, { window, tizen: window.tizen, setTimeout: () => 1, clearTimeout: () => {} });
+  return { device: window.FrameDevice, killed };
+}
+
+test('close ends the matching running context only', () => {
+  const h = closeHarness({ contexts: [{ id: '7', appId: 'Other12345.App' }, { id: '9', appId: 'IkWsFHtOY9.Stremio' }] }), results = [];
+  h.device.close('IkWsFHtOY9.Stremio', (error, value) => results.push({ error, value }));
+  assert.deepEqual(h.killed, ['9']);
+  assert.equal(results[0].error, null);
+  assert.equal(results[0].value.closed, true);
+});
+
+test('close reports an app that is not running without killing anything', () => {
+  const h = closeHarness({ contexts: [{ id: '7', appId: 'Other12345.App' }] }), results = [];
+  h.device.close('IkWsFHtOY9.Stremio', (error, value) => results.push({ error, value }));
+  assert.deepEqual(h.killed, []);
+  assert.equal(results[0].value.running, false);
+});
+
+test('a refused close explains the manual route', () => {
+  const h = closeHarness({ contexts: [{ id: '9', appId: 'IkWsFHtOY9.Stremio' }], kill: { name: 'SecurityError' } }), results = [];
+  h.device.close('IkWsFHtOY9.Stremio', error => results.push(error));
+  assert.equal(results[0].blocked, true);
+  assert.match(results[0].detail, /Retour/);
+});

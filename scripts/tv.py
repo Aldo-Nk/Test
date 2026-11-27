@@ -1,4 +1,5 @@
-"""Connect, inspect, install or launch CleanFrame. These commands preserve Home/startup settings."""
+"""Connect, inspect, install or launch CleanFrame, or close/relaunch/uninstall another app.
+These commands preserve Home/startup settings."""
 import argparse
 import hashlib
 import ipaddress
@@ -12,9 +13,26 @@ from private_files import check_signed_widget
 
 ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
-parser.add_argument('action', choices=['info', 'install', 'launch'])
+parser.add_argument('action', choices=['info', 'install', 'launch', 'close', 'relaunch', 'uninstall'])
 parser.add_argument('--host')
+parser.add_argument('--app', help='Target for close/relaunch/uninstall: a native app ID or a short name such as stremio.')
+parser.add_argument('--yes', action='store_true', help='Confirm uninstall.')
 args = parser.parse_args()
+# Short names for the default Home apps; any other native app ID can be passed as is.
+ALIASES = {
+    'stremio': 'IkWsFHtOY9.Stremio', 'netflix': 'org.tizen.netflix-app', 'disneyplus': 'MCmYXNxgcu.DisneyPlus',
+    'youtube': '9Ur5IzDKqV.TizenYouTube', 'appletv': 'com.samsung.tv.aria-video', 'primevideo': 'org.tizen.primevideo',
+    'applemusic': 'org.tizen.apple.apple-music', 'spotify': 'rJeHak5zRg.Spotify',
+}
+target = None
+if args.action in ('close', 'relaunch', 'uninstall'):
+    if not args.app:
+        raise SystemExit('Pass --app, for example --app stremio.')
+    target = ALIASES.get(args.app.lower(), args.app)
+    if not all(part and part.replace('-', '').replace('_', '').isalnum() for part in target.split('.')):
+        raise SystemExit('Unexpected app ID: ' + target)
+    if args.action == 'uninstall' and not args.yes:
+        raise SystemExit('Uninstalling ' + target + ' removes it from the TV. Run again with --yes to confirm.')
 config_file = ROOT / '.local/device.json'
 config = json.loads(config_file.read_text()) if config_file.exists() else {}
 host = args.host or config.get('host')
@@ -58,6 +76,23 @@ elif args.action == 'launch':
     output = run('-s', serial, 'shell', '0', 'execute', app_id)
     if 'successfully launched' not in output:
         raise SystemExit('App launch was not confirmed. Check the TV.')
+elif args.action in ('close', 'relaunch'):
+    # The developer connection may end another app's process; the app keeps its data and sign-in.
+    package_id = target.split('.')[0] if '.' in target and len(target.split('.')[0]) == 10 else target
+    output = run('-s', serial, 'shell', '0', 'kill', package_id)
+    if 'fail' in output.lower() or 'error' in output.lower():
+        output = run('-s', serial, 'shell', '0', 'was_kill', target)
+    print(target + ' close requested. Check the TV.')
+    if args.action == 'relaunch':
+        time.sleep(2)
+        output = run('-s', serial, 'shell', '0', 'execute', target)
+        if 'successfully launched' not in output:
+            raise SystemExit('Relaunch was not confirmed. Check the TV.')
+elif args.action == 'uninstall':
+    output = run('-s', serial, 'shell', '0', 'vd_appuninstall', target)
+    if 'uninstall completed' not in output.lower():
+        raise SystemExit('Uninstall was not confirmed. Check the TV.')
+    print(target + ' uninstalled.')
 else:
     digest = hashlib.sha256(widget.read_bytes()).hexdigest()[:12]
     remote = '/home/owner/share/tmp/sdk_tools/CleanFrame-' + digest + '-' + str(time.time_ns()) + '.wgt'

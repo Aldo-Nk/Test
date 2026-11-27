@@ -10,6 +10,13 @@
 - A panel keeps focus within its own controls. Back closes one panel at a time.
 - Returning to the running launcher keeps the selected app or panel item. There is no auto-return timer. Held OK and Back keys act once until the key is released.
 
+## App options (held OK)
+
+- On a Home app or an All apps tile, OK acts on release. A short press opens the app; holding OK for 650 ms opens its options instead. Elsewhere OK still acts on press. In the browser preview, right-click an app.
+- Options: Open, Close and relaunch, Close, Remove from / Add to Home, Uninstall…, Cancel. Up/Down (or Left/Right) moves; Back closes the menu.
+- Close reads `tizen.application.getAppsContext` and calls `tizen.application.kill` on the matching context. Samsung grants `appmanager.kill` only at partner level, so a self-signed build is normally refused: the refusal is shown with the manual routes (hold the remote's Back key for 2 seconds inside the app, or `npm run tv:close -- --app <id>` from the Mac). The privilege is deliberately not declared in `config.xml`, because a partner privilege can block installation with a public certificate. Close and relaunch launches the app again only after a successful close or when the app is not running.
+- Uninstall cannot be done by a web app; it explains the route and offers to open Samsung Apps (`com.samsung.tv.store`), where the app can be deleted. `npm run tv:uninstall -- --app <id> --yes` does it from the Mac over the developer connection.
+
 ## Settings and appearance
 
 Settings opens a grouped overview: Background, Layout, Typography, Focus, Apps on Home and Samsung. OK opens a group. Appearance groups use a two-pane screen with visible choices on the left and the committed Home preview on the right.

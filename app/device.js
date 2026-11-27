@@ -115,6 +115,30 @@
       api().launchAppControl(control, 'org.tizen.art-app', function () { finish(null); }, function (err) { finish(failure(err)); });
     } catch (err) { finish(failure(err)); }
   }
+  /* Closing another app needs Samsung's partner-level appmanager.kill privilege.
+     A self-signed build is normally refused, so the refusal is reported with a manual route. */
+  var CLOSE_TIP = 'Dans l’app, maintiens la touche Retour 2 secondes pour la quitter, ou depuis le Mac : npm run tv:close -- --app <app>.';
+  function closeFailure(err) {
+    var name = err && err.name || '';
+    if (name === 'SecurityError' || name === 'NotSupportedError' || !err) return { message: 'La TV ne permet pas à CleanFrame de fermer cette app.', detail: CLOSE_TIP, blocked: true };
+    return { message: 'La TV n’a pas pu fermer cette app.', detail: (err.message || name) + ' — ' + CLOSE_TIP };
+  }
+  function close(id, done) {
+    var a = api();
+    if (!a || typeof a.getAppsContext !== 'function') { unavailable(done); return; }
+    var finish = bounded(done);
+    try {
+      a.getAppsContext(function (contexts) {
+        var ctx = null;
+        (contexts || []).some(function (c) { if (c && c.appId === id) { ctx = c; return true; } return false; });
+        if (!ctx) { finish(null, { running: false }); return; }
+        if (typeof a.kill !== 'function') { finish(closeFailure(null)); return; }
+        try { a.kill(ctx.id, function () { finish(null, { running: true, closed: true }); }, function (err) { finish(closeFailure(err)); }); }
+        catch (err) { finish(closeFailure(err)); }
+      }, function (err) { finish(closeFailure(err)); });
+    } catch (err) { finish(closeFailure(err)); }
+  }
+  function store(done) { launchApp('com.samsung.tv.store', done); }
   function home(done) { launchApp('com.samsung.tv.csfs', done); }
   function settings(done) { launchApp('com.samsung.tv.coba.setting', done); }
   function apps(done) {
@@ -139,5 +163,5 @@
       }, function (err) { finish(failure(err)); });
     } catch (err) { finish(failure(err)); }
   }
-  window.FrameDevice = { launch: launch, launchApp: launchApp, art: art, home: home, settings: settings, apps: apps, sources: sources, setSource: setSource, cancelSource: cancelSource };
+  window.FrameDevice = { launch: launch, launchApp: launchApp, art: art, home: home, settings: settings, apps: apps, sources: sources, setSource: setSource, cancelSource: cancelSource, close: close, store: store };
 }());
