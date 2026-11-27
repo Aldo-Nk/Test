@@ -10,7 +10,10 @@
   var ED_ROW = 80, ED_SEP = 56, ED_VIEW = 752;
   var PH_TOP = 220, PH_PITCH = 128, PH_FULL = 5, PH_HEIGHT = 944, PH_COMPACT_TOP = 144, PH_COMPACT_PITCH = 88, PH_COMPACT_VISIBLE = 9;
   var WALL_VISIBLE = 6, WALL_ROW = 92, WALL_DELAY = 200;
-  var KEYS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 27: 'back', 8: 'back', 10009: 'back', 461: 'back' };
+  var KEYS = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 27: 'back', 8: 'back', 10009: 'back', 461: 'back',
+    // Play/Pause and the colour keys open the focused app's options.
+    10252: 'menu', 415: 'menu', 19: 'menu', 403: 'menu', 404: 'menu', 405: 'menu', 406: 'menu', 77: 'menu' };
+  var MENU_KEYS = ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'ColorF0Red', 'ColorF1Green', 'ColorF2Yellow', 'ColorF3Blue'];
   var FULL = 'Home holds nine apps. Remove one first.', LAST = 'Home needs one app';
 
   var PRIMARY_APPS = [
@@ -548,6 +551,7 @@
       if (k === x.out) { f.zone = 'util'; f.u = clamp(S.lastUtil, 0, U.length - 1); }
       else if (k === 'back') openMessage('leave');
       else if (!h.length) { if (k === 'ok') addAppsRoute(); }
+      else if (k === x.inn) openAppMenu(S.sel);
       else if (k === x.prev && i > 0) setSel(h[i - 1]);
       else if (k === x.next && i < h.length - 1) setSel(h[i + 1]);
       else if (k === 'ok') launch(S.sel);
@@ -576,6 +580,7 @@
     else if (k === 'right') { f.zone = 'util'; f.u = clamp(S.lastUtil, 0, U.length - 1); }
     else if (k === 'down' && i < h.length - 1) setSel(h[i + 1]);
     else if (k === 'back') openMessage('leave');
+    else if (k === 'left' && h.length) openAppMenu(S.sel);
     else if (k === 'ok') { if (h.length) launch(S.sel); else addAppsRoute(); }
   }
 
@@ -972,9 +977,9 @@
       }); });
     }
   };
-  /* ---------- App options (held OK on an app) ---------- */
+  /* ---------- App options (Down/Left on a Home app, Play/Pause or a colour key) ---------- */
   var CLOSE_HINT = 'Si Fermer est refusé : dans l’app, maintiens Retour 2 secondes pour la quitter.';
-  function holdTarget() {
+  function menuTarget() {
     var t = top(), items;
     if (t.id === 'home' && t.f.zone !== 'util' && S.c.home.length) { ensureSel(); return S.sel; }
     if (t.id === 'apps' && t.f.zone === 'grid') { items = appsItems(); return items[t.f.i] || null; }
@@ -999,7 +1004,7 @@
       if (err && !(relaunch && err.cancelled)) {
         message((relaunch ? 'Relancer ' : 'Fermer ') + a.name, err.message || 'La TV n’a pas pu fermer cette app.', (err.detail || CLOSE_HINT).replace('<app>', a.id));
       } else if (relaunch) {
-        launch(id);
+        if (result && result.closed) setTimeout(function () { launch(id); render(); }, 1200); else launch(id);
       } else if (result && result.running) {
         message(a.name, a.name + ' est fermée.', 'OK sur ' + a.name + ' la relancera depuis le début.');
       } else {
@@ -1052,7 +1057,13 @@
   function norm() { var t = top(), v = V[t.id]; if (v.norm) v.norm(t); }
   function press(k) {
     norm();
-    var t = top();
+    var t = top(), id;
+    if (k === 'menu') {
+      if (t.id === 'appmenu') pop();
+      else if ((id = menuTarget())) openAppMenu(id);
+      norm(); render(); syncRotation();
+      return;
+    }
     V[t.id].key(t, k);
     norm();
     render();
@@ -1937,29 +1948,23 @@
     if (!el || el === stage) return;
     pointAt(el);
   });
-  var heldKeys = {}, okHold = null, HOLD_MS = 650;
-  function holdOk() {
-    var id;
-    norm(); id = holdTarget();
-    if (id) openAppMenu(id);
-    norm(); render(); syncRotation();
-  }
-  function cancelHold() { if (okHold) clearTimeout(okHold.timer); okHold = null; }
+  var heldKeys = {};
+  function menuKey() { press('menu'); }
+  // The remote's media and colour keys reach the app only once registered.
+  (function () {
+    var input = window.tizen && window.tizen.tvinputdevice;
+    if (!input || typeof input.registerKey !== 'function') return;
+    MENU_KEYS.forEach(function (name) { try { input.registerKey(name); } catch (err) { /* Key absent on this remote. */ } });
+  }());
   document.addEventListener('keydown', function (ev) {
     var code = ev.keyCode, k = KEYS[code];
     if (code === 9) { ev.preventDefault(); return; }
     if (!k || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     ev.preventDefault();
-    if (k === 'ok' || k === 'back') { if (ev.repeat || heldKeys[code]) return; heldKeys[code] = true; }
-    if (okHold) return;
-    // On an app, OK waits for release: a short press opens it, a held press opens its options.
-    if (k === 'ok' && !busy && holdTarget()) { okHold = { code: code, timer: setTimeout(function () { okHold = null; holdOk(); }, HOLD_MS) }; return; }
+    if (k === 'ok' || k === 'back' || k === 'menu') { if (ev.repeat || heldKeys[code]) return; heldKeys[code] = true; }
     press(k);
   });
-  document.addEventListener('keyup', function (ev) {
-    delete heldKeys[ev.keyCode];
-    if (okHold && okHold.code === ev.keyCode) { cancelHold(); press('ok'); }
-  });
+  document.addEventListener('keyup', function (ev) { delete heldKeys[ev.keyCode]; });
   stage.addEventListener('contextmenu', function (ev) {
     var el = ev.target, t = top(), z, i;
     ev.preventDefault();
@@ -1969,12 +1974,12 @@
     if (t.id === 'home' && z === 'app' && S.c.home[i]) { t.f.zone = 'apps'; setSel(S.c.home[i]); }
     else if (t.id === 'apps' && z === 'grid' && appsItems()[i]) { t.f.zone = 'grid'; t.f.i = i; }
     else return;
-    holdOk();
+    menuKey();
   });
-  window.addEventListener('blur', function () { heldKeys = {}; cancelHold(); });
+  window.addEventListener('blur', function () { heldKeys = {}; });
   window.addEventListener('focus', function () { FrameDevice.cancelSource(); release(); refreshInputsOnReturn(); focusStage(); after(); updateClock(); });
   document.addEventListener('visibilitychange', function () {
-    heldKeys = {}; cancelHold();
+    heldKeys = {};
     if (document.hidden) { FrameDevice.cancelSource(); pauseRotation(); clearTimeout(clockTimer); }
     else {
       release();
@@ -1985,7 +1990,7 @@
   window.addEventListener('resize', fit);
 
   /* Readable browser checks use the real state and actions, without fake outcomes. */
-  var NAV = { left: 'left', right: 'right', up: 'up', down: 'down', ok: 'ok', enter: 'ok', back: 'back', escape: 'back', hold: 'hold' };
+  var NAV = { left: 'left', right: 'right', up: 'up', down: 'down', ok: 'ok', enter: 'ok', back: 'back', escape: 'back', menu: 'menu' };
   QA.state = function () {
     var out = serialise(S.c), t = top(), item = t.id === 'appearance' ? detailLocation(t).item : null;
     out.committed = S.c; out.shown = S.shown; out.pending = S.pending; out.view = t.id; out.selected = S.sel;
@@ -2008,7 +2013,7 @@
     return { view: top().id, settingsGroup: top().id === 'wallpaper' ? 'wallpaper' : top().id === 'appearance' ? top().group : null, focus: name, focusAction: action, focusCount: count, wallpaper: S.wallShown, zone: top().f.zone || null };
   };
   QA.ready = function () { return fontsReady && !S.pending && !!S.shown && S.shown.bg === S.c.bg && S.shown.wall === S.c.wall && S.shown.font === S.c.font; };
-  QA.nav = function () { var keys = arguments.length === 1 && Array.isArray(arguments[0]) ? arguments[0] : Array.prototype.slice.call(arguments); keys.forEach(function (key) { if (!NAV[key]) throw new Error('Unknown key'); if (NAV[key] === 'hold') holdOk(); else press(NAV[key]); }); return QA.state(); };
+  QA.nav = function () { var keys = arguments.length === 1 && Array.isArray(arguments[0]) ? arguments[0] : Array.prototype.slice.call(arguments); keys.forEach(function (key) { if (!NAV[key]) throw new Error('Unknown key'); press(NAV[key]); }); return QA.state(); };
   QA.look = function (patch) { setLook(patch, {}); return QA.state(); };
   QA.scene = function (name) { if (['home', 'apps', 'settings', 'appearance', 'editor'].indexOf(name) < 0) throw new Error('Unknown view'); goScene(name); return QA.state(); };
   QA.activate = function (action) { return activate(action) ? QA.state() : null; };

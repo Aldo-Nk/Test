@@ -10,12 +10,13 @@
 - A panel keeps focus within its own controls. Back closes one panel at a time.
 - Returning to the running launcher keeps the selected app or panel item. There is no auto-return timer. Held OK and Back keys act once until the key is released.
 
-## App options (held OK)
+## App options
 
-- On a Home app or an All apps tile, OK acts on release. A short press opens the app; holding OK for 650 ms opens its options instead. Elsewhere OK still acts on press. In the browser preview, right-click an app.
-- Options: Open, Close and relaunch, Close, Remove from / Add to Home, Uninstall…, Cancel. Up/Down (or Left/Right) moves; Back closes the menu.
-- Close reads `tizen.application.getAppsContext` and calls `tizen.application.kill` on the matching context. Samsung grants `appmanager.kill` only at partner level, so a self-signed build is normally refused: the refusal is shown with the manual routes (hold the remote's Back key for 2 seconds inside the app, or `npm run tv:close -- --app <id>` from the Mac). The privilege is deliberately not declared in `config.xml`, because a partner privilege can block installation with a public certificate. Close and relaunch launches the app again only after a successful close or when the app is not running.
-- Uninstall cannot be done by a web app; it explains the route and offers to open Samsung Apps (`com.samsung.tv.store`), where the app can be deleted. `npm run tv:uninstall -- --app <id> --yes` does it from the Mac over the developer connection.
+- Open the focused app's options with Down on a Dock app, Left on a List app, or Play/Pause (or a colour key) on a Home app or an All apps tile. The same key closes the menu, as does Back. In the browser preview, right-click an app.
+- Held OK is not used: on The Frame's Smart Remote, OK arrives as an immediate press and release, so hold length cannot be measured. OK still acts on press.
+- Options: Open, Close and relaunch, Close, Remove from / Add to Home, Uninstall…, Cancel. Up/Down (or Left/Right) moves.
+- Close reads `tizen.application.getAppsContext` and calls `tizen.application.kill` on the matching context. That needs Samsung's partner-level `appmanager.kill` privilege, which is not in `app/config.xml`. A personal build can request it with `"close_apps": true` in `.local/signing.json`; if the TV then refuses installation, set it back to false. When closing is refused, the menu shows the manual routes: hold the remote's Back key for 2 seconds inside the app, or `npm run tv:close -- --app <id>` from the Mac. Close and relaunch launches again 1.2 s after a confirmed close, or at once when the app is not running.
+- Uninstall cannot be done by a web app; it explains the route and offers to open Samsung Apps (`com.samsung.tv.store`). `npm run tv:uninstall -- --app <id> --yes` does it from the Mac over the developer connection.
 
 ## Settings and appearance
 

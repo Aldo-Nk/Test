@@ -42,6 +42,19 @@ def override_identity(data, identity):
     return result
 
 
+KILL_PRIVILEGE = b'http://tizen.org/privilege/appmanager.kill'
+
+
+def add_close_privilege(data):
+    """Opt-in: request Samsung's partner-level privilege that lets CleanFrame close other apps."""
+    if KILL_PRIVILEGE in data:
+        return data
+    marker = b'  <tizen:setting '
+    if data.count(marker) != 1:
+        raise ValueError('Expected one tizen:setting line in the manifest.')
+    return data.replace(marker, b'  <tizen:privilege name="' + KILL_PRIVILEGE + b'"/>\n' + marker)
+
+
 def validate_identity(identity):
     package = identity.get('package_id')
     app = identity.get('app_id')
@@ -67,7 +80,7 @@ def load_settings(root=ROOT):
             config = json.loads(path.read_text())
         except (ValueError, OSError):
             raise ValueError('Cannot read .local/signing.json as JSON.') from None
-    allowed = {'sdk_path', 'profile', 'password_file', 'package_id', 'app_id'}
+    allowed = {'sdk_path', 'profile', 'password_file', 'package_id', 'app_id', 'close_apps'}
     if not isinstance(config, dict) or set(config) - allowed:
         raise ValueError('Unknown signing setting. See signing.example.json; do not put passwords in JSON.')
     if path.exists() and 'profile' not in config:
@@ -81,11 +94,13 @@ def load_settings(root=ROOT):
     if 'package_id' in config:
         identity = {key: config[key] for key in ['package_id', 'app_id']}
         validate_identity(identity)
+    if not isinstance(config.get('close_apps', False), bool):
+        raise ValueError('close_apps must be true or false.')
     legacy_password = root / '.local/certificates/private/certificate-password.txt'
     # Only an absent config enables the original maintainer password-file default.
     password = config.get('password_file') if path.exists() else (str(legacy_password) if legacy_password.exists() else None)
     return {'sdk_path': local_path(config.get('sdk_path', '.local/tizen-sdk'), root).resolve(),
-            'profile': profile, 'identity': identity,
+            'profile': profile, 'identity': identity, 'close_apps': config.get('close_apps', False),
             'password_file': local_path(password, root) if password is not None else None}
 
 

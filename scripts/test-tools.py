@@ -104,6 +104,19 @@ class ToolTests(unittest.TestCase):
             with self.subTest(length=len(value)), self.assertRaises(ValueError):
                 read_password(good, self.root)
 
+    def test_close_apps_privilege_is_opt_in(self):
+        identity = {'package_id': 'AbCdEf1234', 'app_id': 'AbCdEf1234.MyHome'}
+        output = self.root / 'widget.wgt'
+        write_widget_archive(output, root=self.root, include_private=False, identity=identity)
+        with zipfile.ZipFile(output) as archive:
+            self.assertNotIn(b'appmanager.kill', archive.read('config.xml'))
+        write_widget_archive(output, root=self.root, include_private=False, identity=identity, close_apps=True)
+        with zipfile.ZipFile(output) as archive:
+            manifest = archive.read('config.xml')
+            self.assertEqual(manifest.count(b'http://tizen.org/privilege/appmanager.kill'), 1)
+            self.assertEqual(manifest_identity(manifest), identity)
+        self.assertNotIn(b'appmanager.kill', (self.root / 'app/config.xml').read_bytes())
+
     def test_widget_identity_overlay_and_private_files(self):
         original = (self.root / 'app/config.xml').read_bytes()
         identity = {'package_id': 'AbCdEf1234', 'app_id': 'AbCdEf1234.MyHome'}

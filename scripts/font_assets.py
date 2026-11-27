@@ -8,7 +8,7 @@ from pathlib import Path
 import json
 import re
 import zipfile
-from local_config import override_identity
+from local_config import add_close_privilege, override_identity
 from private_files import check_widget, generated_path, private_path, secret_content
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,12 +66,14 @@ def font_overlay(root=ROOT, include_private=True):
     return assets
 
 
-def write_widget_archive(output, root=ROOT, include_private=True, identity=None):
+def write_widget_archive(output, root=ROOT, include_private=True, identity=None, close_apps=False):
     """Create an unsigned archive without reading signing or device settings."""
     app = root / 'app'
     overlay = font_overlay(root, include_private)
     if identity is not None:
         overlay['config.xml'] = override_identity((app / 'config.xml').read_bytes(), identity)
+    if close_apps:
+        overlay['config.xml'] = add_close_privilege(overlay.get('config.xml') or (app / 'config.xml').read_bytes())
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED, allowZip64=False) as package:
         for source in sorted(app.rglob('*')):
             name = source.relative_to(app).as_posix()
